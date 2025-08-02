@@ -1,44 +1,62 @@
 package com.example.socket.controller;
 
-import com.example.socket.entity.MessageSocket;
-import com.example.socket.repository.MessageSocketRepository;
+import com.example.socket.entity.Message;
+import com.example.socket.repository.CredentialsRepository;
+import com.example.socket.repository.ParticipantRepository;
+import com.example.socket.service.ChatService;
+import com.example.socket.util.JwtUtil;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.messaging.handler.annotation.DestinationVariable;
 import org.springframework.messaging.handler.annotation.MessageMapping;
-import org.springframework.messaging.handler.annotation.SendTo;
+import org.springframework.messaging.handler.annotation.Payload;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
 
-/**
- * Controller class for handling WebSocket messages.
- * It receives messages from clients, saves them to the database,
- * and broadcasts a response back to all subscribers.
- */
+import java.util.Collections;
+import java.util.Map;
+
 @Controller
 public class WebSocketController {
 
     @Autowired
-    private MessageSocketRepository messageSocketRepository;
+    private SimpMessagingTemplate messagingTemplate;
+
+    @Autowired
+    private ChatService chatService;
+
+    @Autowired
+    private CredentialsRepository credentialsRepository;
+
+    @Autowired
+    private ParticipantRepository participantRepository;
 
     /**
-     * Handles incoming messages from clients.
-     * The @MessageMapping annotation routes messages sent to the /app/hello destination.
-     * The @SendTo annotation sends the return value of the method to all subscribers
-     * of the /topic/greetings destination.
+     * Handles incoming WebSocket messages for a specific chat group.
+     * The method saves the message to the database and then broadcasts it to all
+     * subscribers of the chat group's topic.
      *
-     * @param messageContent The string message sent by the client.
-     * @return A greeting message to be broadcast back to the clients.
-     * @throws Exception if there is a simulated delay error.
+     * @param authentication The authenticated user.
+     * @param chatId The ID of the chat group.
+     * @param payload The message payload from the client.
      */
-    @MessageMapping("/hello")
-    @SendTo("/topic/greetings")
-    public String greeting(String messageContent) throws Exception {
-        // Save the message to the database
-        MessageSocket message = new MessageSocket(messageContent);
-        messageSocketRepository.save(message);
+    @MessageMapping("/chat/{chatId}")
+    public void sendMessageToGroup(Authentication authentication, @DestinationVariable String chatId, @Payload Map<String, String> payload) {
+        String username = authentication.getName();
+        Long senderId = credentialsRepository.findByUsername(username)
+                .orElseThrow(() -> new RuntimeException("Sender not found")).getUser().getId();
 
-        // Simulate a delay for demonstration purposes
-        Thread.sleep(1000);
+        // Check if the sender is a participant of the chat group
+        boolean isParticipant = participantRepository.findByUserId(senderId).stream()
+                .anyMatch(p -> p.getChatGroup().getId().equals(chatId));
 
-        // Return a response to the client
-        return "Hello, " + messageContent + "!";
+        if (isParticipant) {
+            String text = payload.get("text");
+            Message savedMessage = chatService.saveMessage(chatId, senderId, text);
+            if (savedMessage != null) {
+                // Broadcast the message to all clients subscribed to this chat group's topic
+                messagingTemplate.convertAndSend("/topic/chat/" + chatId, savedMessage);
+            }
+        }
     }
 }
