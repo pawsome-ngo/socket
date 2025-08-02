@@ -1,29 +1,27 @@
 package com.example.socket.controller;
 
-import com.example.socket.entity.Credentials;
-import com.example.socket.repository.CredentialsRepository;
+import com.example.socket.entity.User;
+import com.example.socket.service.AuthService;
 import com.example.socket.util.JwtUtil;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.authentication.AuthenticationManager;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
-import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
-
+import org.springframework.web.bind.annotation.*;
 import java.util.Collections;
 import java.util.Map;
 
+/**
+ * Controller class for handling user authentication (signup and login).
+ * This class uses AuthService to manage the business logic.
+ */
 @RestController
-@RequestMapping("/auth")
+@RequestMapping("/api/auth")
 public class AuthController {
 
     @Autowired
-    private AuthenticationManager authenticationManager;
+    private AuthService authService;
 
     @Autowired
     private UserDetailsService userDetailsService;
@@ -31,42 +29,44 @@ public class AuthController {
     @Autowired
     private JwtUtil jwtUtil;
 
-    @Autowired
-    private PasswordEncoder passwordEncoder;
+    @PostMapping("/signup")
+    public ResponseEntity<?> signup(@RequestBody Map<String, Object> body) {
+        String username = (String) body.get("username");
+        String password = (String) body.get("password");
+        String firstName = (String) body.get("firstName");
+        String lastName = (String) body.get("lastName");
+        String phoneNumber = (String) body.get("phoneNumber");
 
-    @Autowired
-    private CredentialsRepository credentialsRepository;
+        User newUser = new User();
+        newUser.setFirstName(firstName);
+        newUser.setLastName(lastName);
+        newUser.setPhoneNumber(phoneNumber);
+        newUser.setHasVehicle((Boolean) body.get("hasVehicle"));
+        newUser.setHasMedicineBox((Boolean) body.get("hasMedicineBox"));
+        newUser.setExperienceLevel(User.ExperienceLevel.valueOf((String) body.get("experienceLevel")));
 
-    @PostMapping("/register")
-    public ResponseEntity<String> registerUser(@RequestBody Map<String, String> body) {
-        String username = body.get("username");
-        String password = body.get("password");
-
-        if (credentialsRepository.findByUsername(username).isPresent()) {
-            return ResponseEntity.badRequest().body("Username already exists");
+        try {
+            authService.signup(newUser, username, password);
+            return ResponseEntity.ok(Collections.singletonMap("message", "User signed up successfully. Pending authorization."));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Collections.singletonMap("message", e.getMessage()));
         }
-
-        Credentials credentials = new Credentials();
-        credentials.setUsername(username);
-        credentials.setPassword(password); // Store plain text password
-        credentialsRepository.save(credentials);
-
-        return ResponseEntity.ok("User registered successfully!");
     }
 
     @PostMapping("/login")
-    public ResponseEntity<?> createAuthenticationToken(@RequestBody Map<String, String> body) throws Exception {
+    public ResponseEntity<?> login(@RequestBody Map<String, String> body) {
+        String username = body.get("username");
+        String password = body.get("password");
+
         try {
-            authenticationManager.authenticate(
-                    new UsernamePasswordAuthenticationToken(body.get("username"), body.get("password"))
-            );
+            authService.authenticate(username, password);
+
+            final UserDetails userDetails = userDetailsService.loadUserByUsername(username);
+            final String jwt = jwtUtil.generateToken(userDetails);
+
+            return ResponseEntity.ok(Collections.singletonMap("token", jwt));
         } catch (Exception e) {
-            throw new Exception("Incorrect username or password", e);
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Collections.singletonMap("message", e.getMessage()));
         }
-
-        final UserDetails userDetails = userDetailsService.loadUserByUsername(body.get("username"));
-        final String jwt = jwtUtil.generateToken(userDetails);
-
-        return ResponseEntity.ok(Collections.singletonMap("token", jwt));
     }
 }
