@@ -1,5 +1,7 @@
 package com.example.socket.service;
 
+import com.example.socket.dto.MessageDto;
+import com.example.socket.dto.UserDto;
 import com.example.socket.entity.ChatGroup;
 import com.example.socket.entity.Message;
 import com.example.socket.entity.Participant;
@@ -40,7 +42,8 @@ public class ChatService {
         return messageRepository.findByChatGroup_IdOrderByTimestampAsc(chatId);
     }
 
-    public Message saveMessage(String chatId, Long senderId, String text) {
+    // Corrected method signature to accept four arguments
+    public Message saveMessage(String chatId, Long senderId, String text, String clientMessageId) {
         Optional<ChatGroup> chatGroupOptional = chatGroupRepository.findById(chatId);
         Optional<User> senderOptional = userRepository.findById(senderId);
 
@@ -50,9 +53,27 @@ public class ChatService {
             message.setChatGroup(chatGroupOptional.get());
             message.setSender(senderOptional.get());
             message.setText(text);
+            message.setClientMessageId(clientMessageId);
             return messageRepository.save(message);
         }
         return null;
+    }
+
+    // Method to convert a Message entity to a DTO
+    public MessageDto convertToDto(Message message) {
+        MessageDto dto = new MessageDto();
+        dto.setId(message.getId());
+        dto.setText(message.getText());
+        dto.setTimestamp(message.getTimestamp());
+        dto.setClientMessageId(message.getClientMessageId());
+
+        UserDto senderDto = new UserDto();
+        senderDto.setId(message.getSender().getId());
+        senderDto.setFirstName(message.getSender().getFirstName());
+        senderDto.setLastName(message.getSender().getLastName());
+        dto.setSender(senderDto);
+
+        return dto;
     }
 
     public Participant addUserToChatGroup(String chatId, Long userId) {
@@ -79,12 +100,10 @@ public class ChatService {
             throw new IllegalArgumentException("One or more users not found.");
         }
 
-        // Check if a group with these users already exists
         List<Participant> existingParticipants = participantRepository.findByUserIdIn(userIds);
         ChatGroup existingGroup = findExistingGroupByParticipants(existingParticipants, userIds);
 
         if (existingGroup != null) {
-            // Add any new users to the existing group
             List<Long> existingUserIdsInGroup = existingParticipants.stream()
                     .filter(p -> p.getChatGroup().getId().equals(existingGroup.getId()))
                     .map(p -> p.getUser().getId())
@@ -97,10 +116,9 @@ public class ChatService {
             return existingGroup;
         }
 
-        // If no group exists, create a new one
         ChatGroup newGroup = new ChatGroup();
         newGroup.setId(UUID.randomUUID().toString());
-        newGroup.setName("Chat Group"); // You can implement logic to set a custom name
+        newGroup.setName("Chat Group");
         chatGroupRepository.save(newGroup);
 
         for (User user : users) {
@@ -118,8 +136,6 @@ public class ChatService {
     }
 
     private ChatGroup findExistingGroupByParticipants(List<Participant> participants, List<Long> userIds) {
-        // This is a simplified check. A more robust solution might involve
-        // grouping by chatId and checking if the participant list matches exactly.
         return participants.stream()
                 .collect(Collectors.groupingBy(p -> p.getChatGroup().getId()))
                 .entrySet()

@@ -14,16 +14,19 @@ public class Message {
     @Id
     private String id; // UUID
 
-    @ManyToOne(fetch = FetchType.LAZY)
+    @ManyToOne
     @JoinColumn(name = "chat_id", nullable = false)
     private ChatGroup chatGroup;
 
-    @ManyToOne(fetch = FetchType.LAZY)
+    @ManyToOne
     @JoinColumn(name = "sender_id", nullable = false)
     private User sender;
 
     @Column(nullable = false, columnDefinition = "TEXT")
     private String text;
+
+    @Column(name = "client_message_id")
+    private String clientMessageId; // New field to store client ID
 
     @Column(nullable = false)
     private LocalDateTime timestamp = LocalDateTime.now();

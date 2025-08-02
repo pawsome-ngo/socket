@@ -14,7 +14,7 @@ public class Participant {
     @EmbeddedId
     private ParticipantId id;
 
-    @ManyToOne(fetch = FetchType.LAZY)
+    @ManyToOne(fetch = FetchType.EAGER) // Change FetchType to EAGER
     @MapsId("chatId")
     @JoinColumn(name = "chat_id")
     private ChatGroup chatGroup;

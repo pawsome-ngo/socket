@@ -1,14 +1,18 @@
 package com.example.socket.controller;
 
 import com.example.socket.dto.ChatGroupDto;
+import com.example.socket.dto.MessageDto;
 import com.example.socket.dto.ParticipantDto;
+import com.example.socket.dto.UserDto;
 import com.example.socket.entity.ChatGroup;
 import com.example.socket.entity.Message;
 import com.example.socket.entity.Participant;
 import com.example.socket.entity.User;
 import com.example.socket.repository.CredentialsRepository;
+import com.example.socket.repository.ParticipantRepository;
 import com.example.socket.service.ChatService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -28,6 +32,9 @@ public class ChatController {
 
     @Autowired
     private CredentialsRepository credentialsRepository;
+
+    @Autowired
+    private ParticipantRepository participantRepository;
 
     @GetMapping("/groups")
     public ResponseEntity<List<ParticipantDto>> getChatGroupsForUser() {
@@ -55,10 +62,44 @@ public class ChatController {
     }
 
     @GetMapping("/messages/{chatId}")
-    public ResponseEntity<List<Message>> getChatMessages(@PathVariable String chatId) {
+    public ResponseEntity<List<MessageDto>> getChatMessages(@PathVariable String chatId) {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        UserDetails userDetails = (UserDetails) authentication.getPrincipal();
+
+        Long userId = credentialsRepository.findByUsername(userDetails.getUsername())
+                .orElseThrow(() -> new RuntimeException("User not found")).getUser().getId();
+
+        // Check if the user is a participant of the chat group
+        boolean isParticipant = participantRepository.findByUserId(userId).stream()
+                .anyMatch(p -> p.getChatGroup().getId().equals(chatId));
+
+        if (!isParticipant) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+
         List<Message> messages = chatService.getMessagesByChatGroupId(chatId);
-        return ResponseEntity.ok(messages);
+
+        // Convert Message entities to DTOs before returning
+        List<MessageDto> messageDtos = messages.stream()
+                .map(message -> {
+                    MessageDto dto = new MessageDto();
+                    dto.setId(message.getId());
+                    dto.setText(message.getText());
+                    dto.setTimestamp(message.getTimestamp());
+
+                    UserDto senderDto = new UserDto();
+                    senderDto.setId(message.getSender().getId());
+                    senderDto.setFirstName(message.getSender().getFirstName());
+                    senderDto.setLastName(message.getSender().getLastName());
+                    dto.setSender(senderDto);
+
+                    return dto;
+                })
+                .collect(Collectors.toList());
+
+        return ResponseEntity.ok(messageDtos);
     }
+
 
     @PostMapping("/groups/{chatId}/add-user")
     public ResponseEntity<?> addUserToGroup(@PathVariable String chatId, @RequestBody Map<String, String> body) {
