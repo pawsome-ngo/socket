@@ -39,7 +39,9 @@ public class CustomUserDetailsService implements UserDetailsService {
         }
 
         // Fetch user roles from the database
-        List<UserRole> userRoles = userRoleRepository.findByUserId(credentials.getUser().getId());
+        Long id = credentials.getUser().getId();
+        List<UserRole> userRoles = userRoleRepository.findByUserId(id);
+
         List<GrantedAuthority> authorities = userRoles.stream()
                 .map(userRole -> new SimpleGrantedAuthority(userRole.getRole().getName().toString()))
                 .collect(Collectors.toList());

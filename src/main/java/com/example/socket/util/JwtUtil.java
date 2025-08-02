@@ -1,8 +1,10 @@
 package com.example.socket.util;
 
+import com.example.socket.repository.CredentialsRepository;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -25,6 +27,9 @@ public class JwtUtil {
 
     @Value("${jwt.expiration}")
     private long expiration;
+
+    @Autowired
+    private CredentialsRepository credentialsRepository;
 
     private SecretKey getSigningKey() {
         byte[] keyBytes = Decoders.BASE64.decode(secret);
@@ -62,6 +67,10 @@ public class JwtUtil {
                 .map(GrantedAuthority::getAuthority)
                 .collect(Collectors.toList());
         claims.put("roles", roles);
+        // Add user ID to the claims
+        credentialsRepository.findByUsername(userDetails.getUsername()).ifPresent(credentials -> {
+            claims.put("id", credentials.getUser().getId());
+        });
         return createToken(claims, userDetails.getUsername());
     }
 
