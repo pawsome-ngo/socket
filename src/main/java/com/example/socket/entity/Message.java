@@ -12,13 +12,13 @@ import java.time.LocalDateTime;
 public class Message {
 
     @Id
-    private String id; // UUID
+    private String id;
 
-    @ManyToOne
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "chat_id", nullable = false)
     private ChatGroup chatGroup;
 
-    @ManyToOne
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "sender_id", nullable = false)
     private User sender;
 
@@ -26,7 +26,10 @@ public class Message {
     private String text;
 
     @Column(name = "client_message_id")
-    private String clientMessageId; // New field to store client ID
+    private String clientMessageId;
+
+    @Column(name = "parent_message_id")
+    private String parentMessageId; // New field for replies
 
     @Column(nullable = false)
     private LocalDateTime timestamp = LocalDateTime.now();

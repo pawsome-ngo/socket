@@ -46,7 +46,6 @@ public class ChatController {
 
         List<Participant> participants = chatService.getChatGroupsByUserId(userId);
 
-        // Convert entities to DTOs before returning
         List<ParticipantDto> participantDtos = participants.stream()
                 .map(participant -> {
                     ParticipantDto dto = new ParticipantDto();
@@ -69,7 +68,6 @@ public class ChatController {
         Long userId = credentialsRepository.findByUsername(userDetails.getUsername())
                 .orElseThrow(() -> new RuntimeException("User not found")).getUser().getId();
 
-        // Check if the user is a participant of the chat group
         boolean isParticipant = participantRepository.findByUserId(userId).stream()
                 .anyMatch(p -> p.getChatGroup().getId().equals(chatId));
 
@@ -77,29 +75,9 @@ public class ChatController {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
         }
 
-        List<Message> messages = chatService.getMessagesByChatGroupId(chatId);
-
-        // Convert Message entities to DTOs before returning
-        List<MessageDto> messageDtos = messages.stream()
-                .map(message -> {
-                    MessageDto dto = new MessageDto();
-                    dto.setId(message.getId());
-                    dto.setText(message.getText());
-                    dto.setTimestamp(message.getTimestamp());
-
-                    UserDto senderDto = new UserDto();
-                    senderDto.setId(message.getSender().getId());
-                    senderDto.setFirstName(message.getSender().getFirstName());
-                    senderDto.setLastName(message.getSender().getLastName());
-                    dto.setSender(senderDto);
-
-                    return dto;
-                })
-                .collect(Collectors.toList());
-
-        return ResponseEntity.ok(messageDtos);
+        List<MessageDto> messages = chatService.getMessagesWithDetailsByChatGroupId(chatId);
+        return ResponseEntity.ok(messages);
     }
-
 
     @PostMapping("/groups/{chatId}/add-user")
     public ResponseEntity<?> addUserToGroup(@PathVariable String chatId, @RequestBody Map<String, String> body) {

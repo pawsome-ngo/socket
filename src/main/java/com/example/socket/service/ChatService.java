@@ -2,19 +2,14 @@ package com.example.socket.service;
 
 import com.example.socket.dto.MessageDto;
 import com.example.socket.dto.UserDto;
-import com.example.socket.entity.ChatGroup;
-import com.example.socket.entity.Message;
-import com.example.socket.entity.Participant;
-import com.example.socket.entity.User;
-import com.example.socket.repository.ChatGroupRepository;
-import com.example.socket.repository.MessageRepository;
-import com.example.socket.repository.ParticipantRepository;
-import com.example.socket.repository.UserRepository;
+import com.example.socket.entity.*;
+import com.example.socket.repository.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -34,6 +29,12 @@ public class ChatService {
     @Autowired
     private UserRepository userRepository;
 
+    @Autowired
+    private ReactionRepository reactionRepository;
+
+    @Autowired
+    private ReadReceiptRepository readReceiptRepository;
+
     public List<Participant> getChatGroupsByUserId(Long userId) {
         return participantRepository.findByUserId(userId);
     }
@@ -42,8 +43,14 @@ public class ChatService {
         return messageRepository.findByChatGroup_IdOrderByTimestampAsc(chatId);
     }
 
-    // Corrected method signature to accept four arguments
-    public Message saveMessage(String chatId, Long senderId, String text, String clientMessageId) {
+    @Transactional
+    public List<MessageDto> getMessagesWithDetailsByChatGroupId(String chatId) {
+        List<Message> messages = messageRepository.findByChatGroup_IdOrderByTimestampAsc(chatId);
+        return messages.stream().map(this::convertToDto).collect(Collectors.toList());
+    }
+
+    @Transactional
+    public MessageDto saveMessage(String chatId, Long senderId, String text, String clientMessageId, String parentMessageId) {
         Optional<ChatGroup> chatGroupOptional = chatGroupRepository.findById(chatId);
         Optional<User> senderOptional = userRepository.findById(senderId);
 
@@ -54,18 +61,22 @@ public class ChatService {
             message.setSender(senderOptional.get());
             message.setText(text);
             message.setClientMessageId(clientMessageId);
-            return messageRepository.save(message);
+            message.setParentMessageId(parentMessageId);
+            Message savedMessage = messageRepository.save(message);
+
+            return convertToDto(savedMessage);
         }
         return null;
     }
 
-    // Method to convert a Message entity to a DTO
+    @Transactional
     public MessageDto convertToDto(Message message) {
         MessageDto dto = new MessageDto();
         dto.setId(message.getId());
         dto.setText(message.getText());
         dto.setTimestamp(message.getTimestamp());
         dto.setClientMessageId(message.getClientMessageId());
+        dto.setParentMessageId(message.getParentMessageId());
 
         UserDto senderDto = new UserDto();
         senderDto.setId(message.getSender().getId());
@@ -73,7 +84,68 @@ public class ChatService {
         senderDto.setLastName(message.getSender().getLastName());
         dto.setSender(senderDto);
 
+        List<Reaction> reactions = reactionRepository.findByMessageId(message.getId());
+        Map<String, List<UserDto>> reactionsMap = reactions.stream()
+                .collect(Collectors.groupingBy(Reaction::getReaction, Collectors.mapping(
+                        r -> {
+                            UserDto userDto = new UserDto();
+                            userDto.setId(r.getUser().getId());
+                            userDto.setFirstName(r.getUser().getFirstName());
+                            userDto.setLastName(r.getUser().getLastName());
+                            return userDto;
+                        },
+                        Collectors.toList()
+                )));
+        dto.setReactions(reactionsMap);
+
+        List<ReadReceipt> receipts = readReceiptRepository.findByMessageIn(List.of(message));
+        List<UserDto> seenBy = receipts.stream()
+                .map(r -> {
+                    UserDto userDto = new UserDto();
+                    userDto.setId(r.getUser().getId());
+                    userDto.setFirstName(r.getUser().getFirstName());
+                    userDto.setLastName(r.getUser().getLastName());
+                    return userDto;
+                })
+                .collect(Collectors.toList());
+        dto.setSeenBy(seenBy);
+
         return dto;
+    }
+
+    @Transactional
+    public MessageDto addReaction(String messageId, Long userId, String reaction) {
+        Message message = messageRepository.findById(messageId)
+                .orElseThrow(() -> new IllegalArgumentException("Message not found."));
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new IllegalArgumentException("User not found."));
+
+        Reaction newReaction = new Reaction();
+        newReaction.setMessage(message);
+        newReaction.setUser(user);
+        newReaction.setReaction(reaction);
+        reactionRepository.save(newReaction);
+
+        return convertToDto(message);
+    }
+
+    @Transactional
+    public void markMessageAsRead(String messageId, Long userId) {
+        Message message = messageRepository.findById(messageId)
+                .orElseThrow(() -> new IllegalArgumentException("Message not found."));
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new IllegalArgumentException("User not found."));
+
+        readReceiptRepository.findByMessageIdAndUserId(messageId, userId)
+                .ifPresentOrElse(
+                        receipt -> { /* Receipt already exists, do nothing */ },
+                        () -> {
+                            ReadReceipt newReceipt = new ReadReceipt();
+                            newReceipt.setMessage(message);
+                            newReceipt.setUser(user);
+                            readReceiptRepository.save(newReceipt);
+                        }
+                );
     }
 
     public Participant addUserToChatGroup(String chatId, Long userId) {
